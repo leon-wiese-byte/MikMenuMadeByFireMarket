@@ -1,0 +1,918 @@
+--// Mik Menu (ONE LocalScript) - Legit features for YOUR own game
+--// Put this LocalScript in StarterPlayer > StarterPlayerScripts
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- ====== ACCESS KEY ======
+local ACCESS_KEY = "mik112"
+-- ========================
+
+-- ====== STATE ======
+local unlocked = false
+local menuOpen = true
+
+-- Aim Assist
+local aimEnabled = false
+local aimStrength = 0.9
+local aimFOV = 40
+local aimMaxDistance = 350
+local aimSmoothness = 20
+local holdingRMB = false
+
+-- Radar
+local radarEnabled = false
+local highlights = {}
+
+-- Fly
+local flyEnabled = false
+local flySpeed = 70
+local flyUpDownSpeed = 55
+local flyBV, flyBG
+local moveVec = Vector3.zero
+local ascendHeld = false
+local descendHeld = false
+
+-- Crosshair
+local crosshairEnabled = true
+
+-- Weapon rainbow
+local rainbowWeaponEnabled = false
+local rainbowHue = 0
+-- ====================
+
+-- ---------- Utils ----------
+local function make(instType, props, children)
+	local inst = Instance.new(instType)
+	for k,v in pairs(props or {}) do inst[k] = v end
+	for _,c in ipairs(children or {}) do c.Parent = inst end
+	return inst
+end
+
+local function lerp(a,b,t) return a + (b-a)*t end
+
+local function isAlive(plr)
+	local char = plr.Character
+	if not char then return false end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	return hum and hum.Health > 0
+end
+
+-- If Teams are used: only enemies pass. If no teams: FFA.
+local function isEnemy(plr)
+	if plr == LocalPlayer then return false end
+	if LocalPlayer.Team == nil or plr.Team == nil then
+		return true
+	end
+	return plr.Team ~= LocalPlayer.Team
+end
+
+-- ---------- Build GUI ----------
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local gui = make("ScreenGui", {
+	Name = "Mik Menu",
+	ResetOnSpawn = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+})
+gui.Parent = playerGui
+
+local root = make("Frame", {
+	AnchorPoint = Vector2.new(0.5,0.5),
+	Position = UDim2.new(0.5,0,0.5,0),
+	Size = UDim2.new(0,620,0,380),
+	BackgroundColor3 = Color3.fromRGB(7,14,26),
+	BorderSizePixel = 0,
+	Visible = true
+},{
+	make("UICorner", {CornerRadius = UDim.new(0,18)}),
+	make("UIStroke", {
+		Color = Color3.fromRGB(0,140,255),
+		Thickness = 2,
+		Transparency = 0.12
+	})
+})
+root.Parent = gui
+
+-- Top bar
+local topBar = make("Frame",{
+	Size = UDim2.new(1,0,0,56),
+	BackgroundColor3 = Color3.fromRGB(9,20,40),
+	BorderSizePixel = 0
+},{
+	make("UICorner",{CornerRadius = UDim.new(0,18)})
+})
+topBar.Parent = root
+
+make("TextLabel",{
+	BackgroundTransparency = 1,
+	Position = UDim2.new(0,18,0,0),
+	Size = UDim2.new(1,-240,1,0),
+	Font = Enum.Font.GothamBlack,
+	Text = "Mik Menu",
+	TextSize = 24,
+	TextColor3 = Color3.fromRGB(210,235,255),
+	TextXAlignment = Enum.TextXAlignment.Left,
+	ZIndex = 2
+}).Parent = topBar
+
+make("TextLabel",{
+	BackgroundTransparency = 1,
+	Position = UDim2.new(0,18,1,-18),
+	Size = UDim2.new(1,-240,0,16),
+	Font = Enum.Font.Gotham,
+	Text = "F show/hide | RMB Aim | E Fly",
+	TextSize = 12,
+	TextColor3 = Color3.fromRGB(130,170,210),
+	TextXAlignment = Enum.TextXAlignment.Left,
+	ZIndex = 2
+}).Parent = topBar
+
+make("TextLabel",{
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(1,0),
+	Position = UDim2.new(1,-16,0,8),
+	Size = UDim2.new(0,210,0,18),
+	Font = Enum.Font.Gotham,
+	Text = "Made By FireMarket",
+	TextSize = 12,
+	TextColor3 = Color3.fromRGB(255,255,255),
+	TextXAlignment = Enum.TextXAlignment.Right,
+	ZIndex = 3
+}).Parent = topBar
+
+-- Content root
+local content = make("Frame",{
+	Position = UDim2.new(0,0,0,66),
+	Size = UDim2.new(1,0,1,-74),
+	BackgroundTransparency = 1
+})
+content.Parent = root
+
+-- Left panel (key + tab list)
+local leftPanel = make("Frame",{
+	Position = UDim2.new(0,14,0,0),
+	Size = UDim2.new(0.34,-10,1,0),
+	BackgroundColor3 = Color3.fromRGB(9,18,35),
+	BorderSizePixel = 0
+},{
+	make("UICorner",{CornerRadius = UDim.new(0,14)}),
+	make("UIStroke",{
+		Color = Color3.fromRGB(0,110,210),
+		Thickness = 1,
+		Transparency = 0.65
+	})
+})
+leftPanel.Parent = content
+
+-- Right panel (tab content)
+local rightPanel = make("Frame",{
+	Position = UDim2.new(0.34,8,0,0),
+	Size = UDim2.new(0.66,-20,1,0),
+	BackgroundColor3 = Color3.fromRGB(9,18,35),
+	BorderSizePixel = 0
+},{
+	make("UICorner",{CornerRadius = UDim.new(0,14)}),
+	make("UIStroke",{
+		Color = Color3.fromRGB(0,110,210),
+		Thickness = 1,
+		Transparency = 0.65
+	})
+})
+rightPanel.Parent = content
+
+local function sectionTitle(parent, text, y)
+	local t = make("TextLabel",{
+		BackgroundTransparency = 1,
+		Position = UDim2.new(0,14,0,y),
+		Size = UDim2.new(1,-28,0,20),
+		Font = Enum.Font.GothamBold,
+		Text = text,
+		TextSize = 15,
+		TextColor3 = Color3.fromRGB(180,215,255),
+		TextXAlignment = Enum.TextXAlignment.Left
+	})
+	t.Parent = parent
+	return t
+end
+
+local function button(parent, text, y, h)
+	local b = make("TextButton",{
+		Position = UDim2.new(0,14,0,y),
+		Size = UDim2.new(1,-28,0,h or 34),
+		BackgroundColor3 = Color3.fromRGB(12,32,60),
+		Text = "",
+		AutoButtonColor = false
+	},{
+		make("UICorner",{CornerRadius = UDim.new(0,10)}),
+		make("UIStroke",{
+			Color = Color3.fromRGB(0,140,255),
+			Thickness = 1,
+			Transparency = 0.3
+		}),
+		make("TextLabel",{
+			Name = "Label",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1,0,1,0),
+			Font = Enum.Font.GothamBold,
+			Text = text,
+			TextSize = 13,
+			TextColor3 = Color3.fromRGB(220,240,255)
+		})
+	})
+	b.Parent = parent
+
+	local hoverIn = TweenService:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = Color3.fromRGB(18,45,82)})
+	local hoverOut = TweenService:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = Color3.fromRGB(12,32,60)})
+
+	b.MouseEnter:Connect(function() hoverIn:Play() end)
+	b.MouseLeave:Connect(function() hoverOut:Play() end)
+
+	return b
+end
+
+local function slider(parent, text, y, min, max, initial)
+	local frame = make("Frame",{
+		Position = UDim2.new(0,14,0,y),
+		Size = UDim2.new(1,-28,0,54),
+		BackgroundTransparency = 1
+	})
+	frame.Parent = parent
+
+	local label = make("TextLabel",{
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1,0,0,18),
+		Font = Enum.Font.GothamBold,
+		Text = text .. ": " .. tostring(initial),
+		TextSize = 12,
+		TextColor3 = Color3.fromRGB(200,230,255),
+		TextXAlignment = Enum.TextXAlignment.Left
+	})
+	label.Parent = frame
+
+	local bar = make("Frame",{
+		Position = UDim2.new(0,0,0,22),
+		Size = UDim2.new(1,0,0,10),
+		BackgroundColor3 = Color3.fromRGB(7,14,26),
+		BorderSizePixel = 0
+	},{
+		make("UICorner",{CornerRadius = UDim.new(1,0)}),
+		make("UIStroke",{
+			Color = Color3.fromRGB(0,120,220),
+			Thickness = 1,
+			Transparency = 0.5
+		})
+	})
+	bar.Parent = frame
+
+	local fill = make("Frame",{
+		Size = UDim2.new((initial-min)/(max-min),0,1,0),
+		BackgroundColor3 = Color3.fromRGB(0,140,255),
+		BorderSizePixel = 0
+	},{
+		make("UICorner",{CornerRadius = UDim.new(1,0)})
+	})
+	fill.Parent = bar
+
+	local knob = make("Frame",{
+		AnchorPoint = Vector2.new(0.5,0.5),
+		Position = UDim2.new(fill.Size.X.Scale,0,0.5,0),
+		Size = UDim2.new(0,16,0,16),
+		BackgroundColor3 = Color3.fromRGB(210,240,255),
+		BorderSizePixel = 0
+	},{
+		make("UICorner",{CornerRadius = UDim.new(1,0)}),
+		make("UIStroke",{
+			Color = Color3.fromRGB(0,140,255),
+			Thickness = 2
+		})
+	})
+	knob.Parent = bar
+
+	local dragging = false
+	local function setFromX(x)
+		local rel = math.clamp((x - bar.AbsolutePosition.X)/bar.AbsoluteSize.X, 0, 1)
+		fill.Size = UDim2.new(rel,0,1,0)
+		knob.Position = UDim2.new(rel,0,0.5,0)
+
+		local value = lerp(min,max,rel)
+		value = math.floor(value*100)/100
+		label.Text = text .. ": " .. tostring(value)
+		return value
+	end
+
+	knob.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true end
+	end)
+	knob.InputEnded:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+	end)
+	bar.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = true
+			setFromX(inp.Position.X)
+		end
+	end)
+	bar.InputEnded:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+	end)
+	UIS.InputChanged:Connect(function(inp)
+		if dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then
+			setFromX(inp.Position.X)
+		end
+	end)
+
+	return {
+		SetCallback = function(cb)
+			UIS.InputChanged:Connect(function(inp)
+				if dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then
+					cb(setFromX(inp.Position.X))
+				end
+			end)
+			cb(initial)
+		end
+	}
+end
+
+-- ===== LEFT: KEY UI =====
+sectionTitle(leftPanel, "Access Key", 10)
+local keyBox = make("TextBox",{
+	Position = UDim2.new(0,14,0,32),
+	Size = UDim2.new(1,-28,0,34),
+	BackgroundColor3 = Color3.fromRGB(7,14,26),
+	Text = "",
+	PlaceholderText = "Enter Key...",
+	Font = Enum.Font.Gotham,
+	TextSize = 14,
+	TextColor3 = Color3.fromRGB(220,240,255),
+	PlaceholderColor3 = Color3.fromRGB(110,140,175),
+	ClearTextOnFocus = false,
+	BorderSizePixel = 0
+},{
+	make("UICorner",{CornerRadius = UDim.new(0,10)}),
+	make("UIStroke",{
+		Color = Color3.fromRGB(0,120,220),
+		Thickness = 1,
+		Transparency = 0.6
+	})
+})
+keyBox.Parent = leftPanel
+
+local unlockBtn = button(leftPanel, "Unlock", 74, 34)
+local accessStatus = make("TextLabel",{
+	BackgroundTransparency = 1,
+	Position = UDim2.new(0,14,0,112),
+	Size = UDim2.new(1,-28,0,18),
+	Font = Enum.Font.Gotham,
+	Text = "Locked",
+	TextSize = 12,
+	TextColor3 = Color3.fromRGB(255,170,170),
+	TextXAlignment = Enum.TextXAlignment.Left
+})
+accessStatus.Parent = leftPanel
+
+-- Hide rightPanel until unlocked
+local function setLockedUI()
+	for _,child in ipairs(rightPanel:GetChildren()) do
+		if child:IsA("GuiObject") then child.Visible = unlocked end
+	end
+end
+
+unlockBtn.MouseButton1Click:Connect(function()
+	if keyBox.Text == ACCESS_KEY then
+		unlocked = true
+		accessStatus.Text = "Unlocked ✅"
+		accessStatus.TextColor3 = Color3.fromRGB(170,255,170)
+		setLockedUI()
+	else
+		accessStatus.Text = "Wrong key ❌"
+		accessStatus.TextColor3 = Color3.fromRGB(255,170,170)
+	end
+end)
+
+-- ===== TAB SYSTEM =====
+local tabListFrame = make("ScrollingFrame",{
+	Position = UDim2.new(0,0,0,140),
+	Size = UDim2.new(1,0,1,-150),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	CanvasSize = UDim2.new(0,0,0,0),
+	ScrollBarThickness = 4,
+	ScrollBarImageColor3 = Color3.fromRGB(0,140,255)
+},{
+	make("UIListLayout",{Padding = UDim.new(0,6), SortOrder = Enum.SortOrder.LayoutOrder}),
+	make("UIPadding",{PaddingLeft=UDim.new(0,8),PaddingRight=UDim.new(0,8)})
+})
+tabListFrame.Parent = leftPanel
+
+local TABS = {
+	"Combat / Aim",
+	"Vision / Radar",
+	"Movement",
+	"UI / Crosshair",
+	"Weapon / Loadout",
+	"Perks / Skills",
+	"Mobility+",
+	"Audio / Feedback",
+	"Visual FX",
+	"Map / Match",
+	"Stats / Progress",
+	"Social / Party",
+	"Admin / Dev",
+	"Shop / Cosmetics",
+	"Training / Practice",
+	"Accessibility",
+	"Settings / Misc",
+}
+
+local tabButtons = {}
+local tabContents = {}
+local activeTab = nil
+
+local function setActiveTab(name)
+	for t,btn in pairs(tabButtons) do
+		btn.BackgroundColor3 = (t==name) and Color3.fromRGB(18,45,82) or Color3.fromRGB(12,32,60)
+		btn.UIStroke.Transparency = (t==name) and 0.1 or 0.35
+	end
+	for t,frame in pairs(tabContents) do
+		frame.Visible = (t==name)
+	end
+	activeTab = name
+end
+
+local function createTab(name, order)
+	-- Button
+	local btn = make("TextButton",{
+		Name = name.."Btn",
+		Size = UDim2.new(1,-10,0,30),
+		BackgroundColor3 = Color3.fromRGB(12,32,60),
+		Text = "",
+		LayoutOrder = order,
+		AutoButtonColor = false
+	},{
+		make("UICorner",{CornerRadius = UDim.new(0,8)}),
+		make("UIStroke",{Name="UIStroke", Color=Color3.fromRGB(0,140,255), Thickness=1, Transparency=0.35}),
+		make("TextLabel",{
+			Name="Label",
+			BackgroundTransparency=1,
+			Size=UDim2.new(1,0,1,0),
+			Font=Enum.Font.GothamBold,
+			Text=name,
+			TextSize=12,
+			TextColor3=Color3.fromRGB(220,240,255),
+			TextXAlignment=Enum.TextXAlignment.Left,
+			Position=UDim2.new(0,8,0,0)
+		})
+	})
+	btn.Parent = tabListFrame
+	tabButtons[name] = btn
+
+	-- Content frame
+	local frame = make("Frame",{
+		Name = name.."Content",
+		Size = UDim2.new(1,0,1,0),
+		BackgroundTransparency = 1,
+		Visible = false
+	})
+	frame.Parent = rightPanel
+	tabContents[name] = frame
+
+	-- Title inside content
+	sectionTitle(frame, name, 8)
+
+	btn.MouseButton1Click:Connect(function()
+		if not unlocked then return end
+		setActiveTab(name)
+	end)
+
+	return frame
+end
+
+for i,name in ipairs(TABS) do
+	createTab(name, i)
+end
+
+-- update scroll size
+RunService.Heartbeat:Connect(function()
+	tabListFrame.CanvasSize = UDim2.new(0,0,0, tabListFrame.UIListLayout.AbsoluteContentSize.Y + 10)
+end)
+
+-- Default tab after unlock
+local function onUnlock()
+	setActiveTab(TABS[1])
+end
+
+-- hook unlock
+local oldUnlock = unlockBtn.MouseButton1Click
+unlockBtn.MouseButton1Click:Connect(function()
+	if unlocked and not activeTab then onUnlock() end
+end)
+
+setLockedUI()
+
+-- ===== PER-TAB CONTROLS =====
+-- Combat/Aim tab
+do
+	local f = tabContents["Combat / Aim"]
+	local aimToggle = button(f, "Aim Assist: OFF", 34, 36)
+	aimToggle.MouseButton1Click:Connect(function()
+		aimEnabled = not aimEnabled
+		aimToggle.Label.Text = "Aim Assist: "..(aimEnabled and "ON" or "OFF")
+	end)
+
+	local aimSlider = slider(f, "Strength", 78, 0, 1, aimStrength)
+	aimSlider.SetCallback(function(val) aimStrength = math.clamp(val,0,1) end)
+
+	local fovSlider = slider(f, "FOV", 132, 10, 70, aimFOV)
+	fovSlider.SetCallback(function(val) aimFOV = math.clamp(val,10,70) end)
+end
+
+-- Vision/Radar tab
+do
+	local f = tabContents["Vision / Radar"]
+	local radarToggle = button(f, "Radar: OFF (Enemies only)", 34, 36)
+	radarToggle.MouseButton1Click:Connect(function()
+		radarEnabled = not radarEnabled
+		radarToggle.Label.Text = "Radar: "..(radarEnabled and "ON" or "OFF").." (Enemies only)"
+	end)
+end
+
+-- Movement tab
+do
+	local f = tabContents["Movement"]
+	local flyInfo = make("TextLabel",{
+		BackgroundTransparency = 1,
+		Position = UDim2.new(0,14,0,36),
+		Size = UDim2.new(1,-28,0,20),
+		Font = Enum.Font.GothamBold,
+		Text = "Fly Toggle: press E",
+		TextSize = 13,
+		TextColor3 = Color3.fromRGB(200,230,255),
+		TextXAlignment = Enum.TextXAlignment.Left
+	})
+	flyInfo.Parent = f
+
+	local flySpeedSlider = slider(f, "Fly Speed", 70, 20, 140, flySpeed)
+	flySpeedSlider.SetCallback(function(val) flySpeed = math.clamp(val,20,140) end)
+end
+
+-- UI/Crosshair tab
+do
+	local f = tabContents["UI / Crosshair"]
+	local crossToggle = button(f, "Crosshair: ON", 34, 36)
+	crossToggle.MouseButton1Click:Connect(function()
+		crosshairEnabled = not crosshairEnabled
+		crossToggle.Label.Text = "Crosshair: "..(crosshairEnabled and "ON" or "OFF")
+	end)
+end
+
+-- Weapon tab (RAINBOW TOGGLE)
+do
+	local f = tabContents["Weapon / Loadout"]
+	local rbToggle = button(f, "Rainbow Weapon: OFF", 34, 36)
+	rbToggle.MouseButton1Click:Connect(function()
+		rainbowWeaponEnabled = not rainbowWeaponEnabled
+		rbToggle.Label.Text = "Rainbow Weapon: "..(rainbowWeaponEnabled and "ON" or "OFF")
+	end)
+
+	make("TextLabel",{
+		BackgroundTransparency = 1,
+		Position = UDim2.new(0,14,0,78),
+		Size = UDim2.new(1,-28,0,40),
+		Font = Enum.Font.Gotham,
+		Text = "Cosmetic effect on your equipped tool.\nIf you want others to see it too, replicate on server.",
+		TextSize = 12,
+		TextColor3 = Color3.fromRGB(160,200,235),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top
+	}).Parent = f
+end
+
+-- The rest tabs get simple placeholder text (you can later fill)
+for _,name in ipairs(TABS) do
+	if not (name=="Combat / Aim" or name=="Vision / Radar" or name=="Movement" or name=="UI / Crosshair" or name=="Weapon / Loadout") then
+		local f = tabContents[name]
+		make("TextLabel",{
+			BackgroundTransparency = 1,
+			Position = UDim2.new(0,14,0,36),
+			Size = UDim2.new(1,-28,0,40),
+			Font = Enum.Font.Gotham,
+			Text = "Tab ready. Add your features here.",
+			TextSize = 13,
+			TextColor3 = Color3.fromRGB(160,200,235),
+			TextXAlignment = Enum.TextXAlignment.Left
+		}).Parent = f
+	end
+end
+
+-- ---------- Draggable menu ----------
+do
+	local dragging, dragStart, startPos = false, nil, nil
+	topBar.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = true
+			dragStart = inp.Position
+			startPos = root.Position
+		end
+	end)
+	topBar.InputEnded:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+	end)
+	UIS.InputChanged:Connect(function(inp)
+		if dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then
+			local delta = inp.Position - dragStart
+			root.Position = UDim2.new(
+				startPos.X.Scale, startPos.X.Offset + delta.X,
+				startPos.Y.Scale, startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+end
+
+-- ---------- Menu toggle (F) ----------
+UIS.InputBegan:Connect(function(inp, gp)
+	if gp then return end
+	if inp.KeyCode == Enum.KeyCode.F then
+		menuOpen = not menuOpen
+		root.Visible = menuOpen
+	end
+end)
+
+-- ---------- RMB aim hold ----------
+UIS.InputBegan:Connect(function(inp, gp)
+	if gp then return end
+	if inp.UserInputType == Enum.UserInputType.MouseButton2 then holdingRMB = true end
+end)
+UIS.InputEnded:Connect(function(inp)
+	if inp.UserInputType == Enum.UserInputType.MouseButton2 then holdingRMB = false end
+end)
+
+-- ---------- FOV Circle ----------
+local fovCircle = make("Frame", {
+	AnchorPoint = Vector2.new(0.5,0.5),
+	Position = UDim2.new(0.5,0,0.5,0),
+	Size = UDim2.new(0,200,0,200),
+	BackgroundTransparency = 1
+},{
+	make("UIStroke", {Color = Color3.fromRGB(0,170,255), Thickness = 2, Transparency = 0.25}),
+	make("UICorner", {CornerRadius = UDim.new(1,0)})
+})
+fovCircle.Parent = gui
+
+-- ---------- Crosshair ----------
+local crosshair = make("Frame",{
+	AnchorPoint = Vector2.new(0.5,0.5),
+	Position = UDim2.new(0.5,0,0.5,0),
+	Size = UDim2.new(0,2,0,2),
+	BackgroundColor3 = Color3.fromRGB(220,240,255),
+	BorderSizePixel = 0
+},{
+	make("UICorner",{CornerRadius = UDim.new(1,0)}),
+	make("UIStroke",{Color = Color3.fromRGB(0,170,255), Thickness = 1, Transparency = 0.2})
+})
+crosshair.Parent = gui
+
+local function crossLine(dx, dy, w, h)
+	local l = make("Frame",{
+		AnchorPoint = Vector2.new(0.5,0.5),
+		Position = UDim2.new(0.5,dx,0.5,dy),
+		Size = UDim2.new(0,w,0,h),
+		BackgroundColor3 = Color3.fromRGB(0,170,255),
+		BorderSizePixel = 0
+	},{
+		make("UICorner",{CornerRadius = UDim.new(1,0)})
+	})
+	l.Parent = gui
+	return l
+end
+
+local gap, length, thick = 7, 10, 2
+local up    = crossLine(0, -(gap + length/2), thick, length)
+local down  = crossLine(0,  (gap + length/2), thick, length)
+local left  = crossLine(-(gap + length/2), 0, length, thick)
+local right = crossLine( (gap + length/2), 0, length, thick)
+
+local function setCrosshairVisible(v)
+	crosshair.Visible = v
+	up.Visible, down.Visible, left.Visible, right.Visible = v, v, v, v
+end
+
+-- ---------- Radar / Highlight (enemies only) ----------
+local function clearHighlight(plr)
+	if highlights[plr] then
+		highlights[plr]:Destroy()
+		highlights[plr] = nil
+	end
+end
+
+local function applyHighlight(plr)
+	if plr == LocalPlayer then return end
+	if not isEnemy(plr) then return end
+	if not plr.Character then return end
+	if highlights[plr] then return end
+
+	local h = Instance.new("Highlight")
+	h.Name = "MikRadarHighlight"
+	h.Adornee = plr.Character
+	h.FillColor = Color3.fromRGB(0,170,255)
+	h.OutlineColor = Color3.fromRGB(255,255,255)
+	h.FillTransparency = 0.35
+	h.OutlineTransparency = 0
+	h.Parent = plr.Character
+	highlights[plr] = h
+end
+
+local function updateRadar()
+	for _,plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			if radarEnabled and isAlive(plr) and isEnemy(plr) then
+				applyHighlight(plr)
+			else
+				clearHighlight(plr)
+			end
+		end
+	end
+end
+
+Players.PlayerRemoving:Connect(clearHighlight)
+
+-- ---------- Aim Assist (enemies only) ----------
+local function getClosestTargetInFOV()
+	local bestPlr, bestAngle = nil, math.huge
+
+	for _,plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and isAlive(plr) and isEnemy(plr) then
+			local head = plr.Character and plr.Character:FindFirstChild("Head")
+			if head then
+				local dir = (head.Position - Camera.CFrame.Position)
+				local dist = dir.Magnitude
+				if dist <= aimMaxDistance then
+					local unitDir = dir.Unit
+					local camLook = Camera.CFrame.LookVector
+					local dot = camLook:Dot(unitDir)
+					local angle = math.deg(math.acos(math.clamp(dot, -1, 1)))
+					if angle <= aimFOV and angle < bestAngle then
+						bestAngle = angle
+						bestPlr = plr
+					end
+				end
+			end
+		end
+	end
+	return bestPlr
+end
+
+-- ---------- Fly ----------
+local function stopFly()
+	if flyBV then flyBV:Destroy(); flyBV = nil end
+	if flyBG then flyBG:Destroy(); flyBG = nil end
+
+	local char = LocalPlayer.Character
+	if char then
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum then hum.PlatformStand = false end
+	end
+end
+
+local function startFly()
+	local char = LocalPlayer.Character
+	if not char then return end
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum then return end
+
+	hum.PlatformStand = true
+
+	flyBV = Instance.new("BodyVelocity")
+	flyBV.MaxForce = Vector3.new(1e9,1e9,1e9)
+	flyBV.Velocity = Vector3.zero
+	flyBV.Parent = hrp
+
+	flyBG = Instance.new("BodyGyro")
+	flyBG.MaxTorque = Vector3.new(1e9,1e9,1e9)
+	flyBG.P = 1e5
+	flyBG.CFrame = hrp.CFrame
+	flyBG.Parent = hrp
+end
+
+local function toggleFly()
+	if not unlocked then return end
+	flyEnabled = not flyEnabled
+	if flyEnabled then startFly() else stopFly() end
+end
+
+local function recomputeMoveVec()
+	local x, z = 0, 0
+	if UIS:IsKeyDown(Enum.KeyCode.W) then z += 1 end
+	if UIS:IsKeyDown(Enum.KeyCode.S) then z -= 1 end
+	if UIS:IsKeyDown(Enum.KeyCode.A) then x -= 1 end
+	if UIS:IsKeyDown(Enum.KeyCode.D) then x += 1 end
+	moveVec = Vector3.new(x,0,z)
+end
+
+UIS.InputBegan:Connect(function(inp, gp)
+	if gp then return end
+	if inp.KeyCode == Enum.KeyCode.E then toggleFly() end
+	if inp.KeyCode == Enum.KeyCode.Space then ascendHeld = true end
+	if inp.KeyCode == Enum.KeyCode.LeftControl or inp.KeyCode == Enum.KeyCode.C then descendHeld = true end
+	recomputeMoveVec()
+end)
+
+UIS.InputEnded:Connect(function(inp)
+	if inp.KeyCode == Enum.KeyCode.Space then ascendHeld = false end
+	if inp.KeyCode == Enum.KeyCode.LeftControl or inp.KeyCode == Enum.KeyCode.C then descendHeld = false end
+	recomputeMoveVec()
+end)
+
+LocalPlayer.CharacterAdded:Connect(function()
+	if flyEnabled then stopFly(); startFly() end
+end)
+
+-- ---------- Rainbow Weapon Cosmetic ----------
+local function getEquippedTool()
+	local char = LocalPlayer.Character
+	if not char then return nil end
+	for _,child in ipairs(char:GetChildren()) do
+		if child:IsA("Tool") then return child end
+	end
+	return nil
+end
+
+local function applyRainbowToTool(tool, color)
+	if not tool then return end
+	for _,obj in ipairs(tool:GetDescendants()) do
+		if obj:IsA("BasePart") then
+			obj.Color = color
+			if obj.Material == Enum.Material.Plastic then
+				obj.Material = Enum.Material.Neon
+			end
+		end
+	end
+end
+
+-- ---------- Main loop ----------
+RunService.RenderStepped:Connect(function(dt)
+	-- Crosshair
+	setCrosshairVisible(unlocked and crosshairEnabled)
+
+	-- FOV circle
+	local radius = math.clamp(aimFOV * 4.5, 60, 360)
+	fovCircle.Size = UDim2.new(0, radius*2, 0, radius*2)
+	fovCircle.Visible = unlocked and aimEnabled
+
+	-- Aim Assist only when RMB held
+	if unlocked and aimEnabled and holdingRMB then
+		local target = getClosestTargetInFOV()
+		if target and target.Character and target.Character:FindFirstChild("Head") then
+			local headPos = target.Character.Head.Position
+			local camPos = Camera.CFrame.Position
+			local desired = CFrame.new(camPos, headPos)
+
+			local alpha = math.clamp((aimStrength * aimSmoothness) * dt, 0, 1)
+			Camera.CFrame = Camera.CFrame:Lerp(desired, alpha)
+		end
+	end
+
+	-- Radar
+	if unlocked then updateRadar() end
+
+	-- Fly update
+	if flyEnabled and flyBV and flyBG then
+		local char = LocalPlayer.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if hrp then
+			flyBG.CFrame = CFrame.new(hrp.Position, hrp.Position + Camera.CFrame.LookVector)
+
+			local camCF = Camera.CFrame
+			local forward = (camCF.LookVector * Vector3.new(1,0,1)).Unit
+			local rightV = (camCF.RightVector * Vector3.new(1,0,1)).Unit
+			if forward.Magnitude ~= forward.Magnitude then forward = Vector3.new(0,0,-1) end
+			if rightV.Magnitude ~= rightV.Magnitude then rightV = Vector3.new(1,0,0) end
+
+			local horizontal = (forward * moveVec.Z + rightV * moveVec.X)
+			if horizontal.Magnitude > 1 then horizontal = horizontal.Unit end
+			horizontal *= flySpeed
+
+			local y = 0
+			if ascendHeld then y += flyUpDownSpeed end
+			if descendHeld then y -= flyUpDownSpeed end
+
+			flyBV.Velocity = Vector3.new(horizontal.X, y, horizontal.Z)
+		end
+	end
+
+	-- Rainbow weapon cosmetic
+	if rainbowWeaponEnabled and unlocked then
+		rainbowHue = (rainbowHue + dt * 0.35) % 1
+		local col = Color3.fromHSV(rainbowHue, 1, 1)
+		local tool = getEquippedTool()
+		if tool then
+			applyRainbowToTool(tool, col)
+		end
+	end
+end)
